@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.spec
+config.json
+build/
+dist/
+*.log
+*.miora
+*.bak
+.DS_Store

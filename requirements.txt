@@ -1,0 +1,7 @@
+PySide6>=6.8
+requests>=2.32
+lxml>=5.0
+readability-lxml>=0.8.4
+trafilatura>=2.0
+Pillow>=10.0
+pyinstaller>=6.0

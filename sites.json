@@ -1,0 +1,30 @@
+{
+  "zhuanlan.zhihu.com": {
+    "name": "知乎专栏",
+    "content_xpath": "//div[contains(@class,'Post-RichTextContainer') or contains(@class,'RichText')]",
+    "remove_xpaths": [
+      "//div[contains(@class,'Post-NavPanel')]",
+      "//div[contains(@class,'Recommendation')]"
+    ]
+  },
+  "mp.weixin.qq.com": {
+    "name": "微信公众号",
+    "content_xpath": "//div[@id='js_content']",
+    "remove_xpaths": ["//div[contains(@class,'reward_area')]", "//div[contains(@class,'js_tags')]"]
+  },
+  "sspai.com": {
+    "name": "少数派",
+    "content_xpath": "//div[contains(@class,'article-content')]",
+    "remove_xpaths": ["//div[contains(@class,'author-info')]"]
+  },
+  "runoob.com": {
+    "name": "菜鸟教程",
+    "content_xpath": "//div[contains(concat(' ',normalize-space(@class),' '),' article ')]",
+    "nav_xpaths": ["//*[contains(@class,'sidebar')]//a[@href]"],
+    "remove_xpaths": [
+      "//div[contains(@class,'article-heading-ad')]",
+      "//div[contains(@class,'sidebar')]",
+      "//ins[contains(@class,'adsbygoogle')]"
+    ]
+  }
+}
