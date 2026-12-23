@@ -127,8 +127,13 @@ def crawl_chapters(
     log(f"静态目录探测：{disc.reason}（{disc.used_source}）")
     mode = "static" if disc.found else "none"
 
-    allow_browser = opts.render_mode in ("auto", "browser") and bool(find_browser())
-    force_browser = opts.render_mode == "browser"
+    # 辅助会话已自带真实浏览器渲染能力，此时不再启动独立无头进程（其指纹会再次触发挑战）
+    allow_browser = (
+        opts.render_mode in ("auto", "browser")
+        and bool(find_browser())
+        and opts.browser_session is None
+    )
+    force_browser = opts.render_mode == "browser" and opts.browser_session is None
 
     if (force_browser or (not disc.found and allow_browser)) and (
         start_url.startswith(("http://", "https://")) or start_url.startswith("file:")
@@ -160,6 +165,8 @@ def crawl_chapters(
 
     out: list[CrawledChapter] = []
     total = len(chapters)
+    consecutive_challenges = 0
+    challenge_limit = 2 if opts.browser_session is not None else 3
     for idx, ch in enumerate(chapters, 1):
         try:
             if urldefrag(ch.url)[0] == start_url and not _is_spa_route(ch.url, start_url):
@@ -170,8 +177,14 @@ def crawl_chapters(
                     base_url=start_source.base_url,
                     source_type=start_source.source_type,
                 )
-            elif _is_spa_route(ch.url, start_url) and opts.render_mode != "static" and find_browser():
-                dom = render_dom(ch.url, virtual_time_budget=opts.virtual_time_budget)
+            elif _is_spa_route(ch.url, start_url) and opts.render_mode != "static" and (
+                opts.browser_session is not None or find_browser()
+            ):
+                dom = (
+                    opts.browser_session.fetch_page(ch.url)
+                    if opts.browser_session
+                    else render_dom(ch.url, virtual_time_budget=opts.virtual_time_budget)
+                )
                 ch_rule = match_site_rule(ch.url, opts.use_site_rules)
                 res = extract_content(dom, ch.url, ch_rule)
                 item = CrawledChapter(
@@ -188,13 +201,36 @@ def crawl_chapters(
                     rendered=rendered,
                 )
             out.append(item)
+            consecutive_challenges = 0
             progress(idx, total, ch.title)
             log(f"[{idx}/{total}] {ch.title} · {item.result.char_count:,} 字" +
                 ("（渲染）" if item.rendered else ""))
             for w in item.result.warnings:
                 log(f"  [提示] {w}")
         except ChallengeError:
-            log(f"[{idx}/{total}] 跳过「{ch.title}」：站点人机验证拦截；可改用浏览器辅助或 MHTML 来源")
+            consecutive_challenges += 1
+            if start_source.source_type == "mhtml" and opts.browser_session is None:
+                log(
+                    f"[{idx}/{total}] 章节「{ch.title}」被站点人机验证拦截，已停止批量抓取。"
+                )
+                log(
+                    "MHTML 仅保存了首页内容，其余章节仍需联网读取；"
+                    "请勾选「浏览器辅助（人机验证）」后重试，程序将复用同一浏览器会话逐章抓取。"
+                )
+                progress(idx, total, ch.title)
+                break
+            if consecutive_challenges >= challenge_limit:
+                log(
+                    f"[{idx}/{total}] 连续 {consecutive_challenges} 章被站点人机验证拦截，"
+                    "已停止后续抓取，避免无意义重试。"
+                )
+                log(
+                    "请勾选「浏览器辅助（人机验证）」并在弹出的浏览器中完成一次验证；"
+                    "若仍反复验证，可将各章另存 MHTML 后逐份归档。"
+                )
+                progress(idx, total, ch.title)
+                break
+            log(f"[{idx}/{total}] 跳过「{ch.title}」：站点人机验证拦截；可改用浏览器辅助")
             progress(idx, total, ch.title)
         except Exception as exc:
             log(f"[{idx}/{total}] 跳过「{ch.title}」：{type(exc).__name__}: {exc}")
