@@ -18,6 +18,12 @@ GENERIC_NAV_XPATHS = [
         "contains(@id,'sidebar') or contains(@id,'toc') or contains(@id,'catalog')]"
         "//a[@href]"
     ),
+    # 小说 / 文档站常见的 <dl id="dir"> 目录定义列表
+    (
+        "//dl[contains(@id,'dir') or contains(@class,'dir') or "
+        "contains(@id,'chapter') or contains(@class,'chapter') or "
+        "contains(@id,'catalog') or contains(@class,'catalog')]//a[@href]"
+    ),
 ]
 
 SKIP_EXT = re.compile(
@@ -27,7 +33,8 @@ SKIP_EXT = re.compile(
 )
 BAD_HREF = re.compile(r"^(javascript:|mailto:|tel:|data:|#)", re.I)
 CONTAINER_HINT = re.compile(
-    r"sidebar|side-bar|sidenav|side-nav|toc|catalog|outline|chapter-list|目录", re.I
+    r"sidebar|side-bar|sidenav|side-nav|toc|catalog|outline|chapter-list|"
+    r"(?:^|[\s_-])dir(?:$|[\s_-])|目录", re.I
 )
 
 
@@ -128,6 +135,8 @@ def _score(
     container_ratio = container_hits / n
     start_hit = 1.0 if start_url in {c.url for c in chapters} else 0.0
 
+    # 大量链接高度集中于同一目录前缀且锚文本规范，是章节目录的强特征
+    coherent_bonus = 15.0 if n >= 10 and prefix_ratio >= 0.9 and text_ratio >= 0.6 else 0.0
     score = (
         min(n / 10, 1.0) * 15
         + prefix_ratio * 20
@@ -135,6 +144,7 @@ def _score(
         + text_ratio * 10
         + (25.0 if nav_hits > 0 else 0.0)
         + start_hit * 5
+        + coherent_bonus
     )
     threshold = 45.0 if explicit_rule else 55.0
     min_count = 2 if explicit_rule else 3
@@ -172,19 +182,22 @@ def discover_chapters(
     links = _collect_links(doc, base_url, nav_xpaths, scheme, host, prefix)
     used_source = "规则+通用目录容器"
 
-    # 兜底：若按起始页目录过滤后不足 3 条，尝试不限前缀，按一级目录分组选最大组
-    if len(links) < 3 and not rule.get("url_prefix"):
-        broad = _collect_links(doc, base_url, nav_xpaths, scheme, host, "")
+    # 兜底：若目录容器未命中足够链接，放宽到全页链接并按公共目录前缀分组选最大组
+    if len(links) < 3:
+        allowed_prefix = prefix if rule.get("url_prefix") else ""
+        candidates = _collect_links(doc, base_url, nav_xpaths, scheme, host, "")
+        if len(candidates) < 3:
+            candidates = _collect_links(doc, base_url, ["//a[@href]"], scheme, host, allowed_prefix)
         groups: dict[str, list[tuple[str, str, bool]]] = {}
-        for url, title, hint in broad:
+        for url, title, hint in candidates:
             key = _dir_of(url)
             groups.setdefault(key, []).append((url, title, hint))
         if groups:
             best_key, best = max(groups.items(), key=lambda kv: len(kv[1]))
-            if len(best) >= len(links):
+            if len(best) >= max(3, len(links)):
                 links = best
                 prefix = best_key
-                used_source = "自动公共目录前缀"
+                used_source = "全页公共前缀兜底"
 
     chapters = [Chapter(url=u, title=t, order=i) for i, (u, t, _) in enumerate(links, 1)]
     nav_hits = len(rule.get("nav_xpaths") or [])

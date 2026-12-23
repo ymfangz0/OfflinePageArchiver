@@ -2,7 +2,7 @@
 
 将网页 URL 或浏览器另存的本地网页文件，整理为**单个可离线阅读的 HTML 文件**：保留正文、标题层级、表格、代码块与图片（内联为 data URL），自动生成可点击的目录、全文检索、字号与日/夜主题切换。
 
-- 当前版本：**v1.0.0**
+- 当前版本：**v1.1.0**
 - 作者：**碳基二师兄** ｜ 邮箱：**463250855@QQ.COM**
 - 许可：**MIT + NO CLAUDE License (MITNC-1.0)**，详见 [LICENSE](LICENSE)
 - 第三方许可：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
@@ -24,6 +24,7 @@
 | 离线阅读体验 | 侧栏目录与滚动高亮、全文检索高亮、字号调节、日/夜主题、阅读进度条、返回顶部、打印样式 |
 | 绿色便携 | PyInstaller onedir 打包，解压即用，不写注册表；配置保存在程序目录 `config.json` |
 | 任务栏图标 | 使用 `assets/icon.ico` 并设置独立 AppUserModelID，Windows 任务栏独立分组显示 |
+| 浏览器辅助验证 | 勾选后由本机 Chrome/Edge 打开页面，用户完成 Cloudflare 等人机验证后，程序复用该浏览器会话逐章抓取；纯标准库 CDP 客户端，不增加依赖 |
 
 ---
 
@@ -31,7 +32,7 @@
 
 ### 方式 1：Windows 绿色版（推荐）
 
-1. 从 [v1.0.0 Releases](https://github.com/ymfangz0/OfflinePageArchiver/releases/tag/v1.0.0) 下载并解压 `OfflinePageArchiver-v1.0.0-win64.zip`（或自行按第四节构建）。
+1. 从 [Releases](https://github.com/ymfangz0/OfflinePageArchiver/releases) 下载并解压对应版本的 `OfflinePageArchiver-v1.1.0-win64.zip`（或自行按第四节构建）。
 2. 双击 `OfflinePageArchiver.exe`。
 3. 在「来源」框粘贴网页 URL 或本地文件路径，点击「生成离线 HTML」。
 4. 完成后可选择立即用浏览器打开；输出目录默认在桌面 `网页离线归档`，可在界面中修改。
@@ -60,6 +61,7 @@ python main.py
 | 启用站点规则 | 使用 `sites.json` 中的站点专属 XPath 规则；关闭则纯通用抽取 |
 | 图片阈值 | 触发压缩的体积阈值，默认 300 KB |
 | Cookie（可选） | 遇到登录墙时可粘贴浏览器请求头 Cookie；**仅在 URL 模式下生效，不会写入配置文件** |
+| 浏览器辅助（人机验证） | 适用于 Cloudflare 等启用安全验证的站点；运行时弹出浏览器窗口，完成验证后程序自动继续抓取并逐章复用该会话 |
 | 说明 | 查看版本号、免责声明、开源声明与作者联系方式 |
 
 ---
@@ -87,6 +89,8 @@ python build.py
 | 目录识别不全或误判 | 调整「渲染方式」；或在 `sites.json` 中为该站点补充 `nav_xpaths`、`url_prefix`、`content_xpath` |
 | 偶发 HTTP 500 / 超时 | `core/fetcher.py` 已对 408/429/5xx 自动退避重试 3 次；持续失败时改用 MHTML 入口 |
 | 文件体积过大 | 调低「图片阈值」或取消「内联图片到 HTML」 |
+| 提示「Cloudflare 人机验证」或页面显示「请稍候…」 | 勾选「浏览器辅助（人机验证）」并在弹出的窗口中完成验证；若仍持续验证，可在浏览器打开页面后按 `Ctrl+S` 另存为 `.mhtml`，把文件路径粘贴到「来源」 |
+| 左侧目录为 `dl#dir` 等非标准容器、链接抓不到 | v1.1.0 已增强目录容器识别与全页公共前缀兜底，并内置 `99csw.com` 站点规则 |
 
 ---
 
@@ -98,7 +102,7 @@ OfflinePageArchiver/
 ├─ build.py                 # PyInstaller onedir 绿色版构建脚本
 ├─ requirements.txt         # 依赖清单
 ├─ template.html            # 离线阅读 HTML 模板（目录/检索/主题/打印）
-├─ sites.json               # 站点 XPath 规则（知乎、微信公众号、少数派、菜鸟教程）
+├─ sites.json               # 站点 XPath 规则（知乎、微信公众号、少数派、菜鸟教程、九九藏书网）
 ├─ LICENSE                  # MITNC-1.0 许可证
 ├─ THIRD_PARTY_NOTICES.md   # 第三方组件许可声明
 ├─ assets/icon.ico          # 应用图标
@@ -107,6 +111,7 @@ OfflinePageArchiver/
    ├─ fetcher.py            # URL / 本地 HTML / MHTML 读取、编码嗅探、重试
    ├─ discovery.py          # 目录发现与质量评分（静态/动态共用）
    ├─ renderer.py           # 本机 Chrome/Edge 探测与无头渲染
+   ├─ browser_assist.py     # 有头浏览器辅助会话与纯标准库 CDP 客户端
    ├─ crawler.py            # 自动分流与多章节抓取
    ├─ extractor.py          # 正文抽取、噪声过滤、隐藏样式清理、表格回补
    ├─ carousel.py           # 微信公众号图片轮播解析

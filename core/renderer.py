@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .fetcher import USER_AGENT
+from .fetcher import CHALLENGE_HINT, USER_AGENT, ChallengeError, is_challenge_page
 
 CANDIDATE_PATHS = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -79,6 +79,8 @@ def render_dom(
         if not dom.lstrip().lower().startswith(("<!doctype", "<html")):
             err = proc.stderr.decode("utf-8", errors="replace").strip()[-400:]
             raise RuntimeError(f"无头渲染未返回 HTML：{err or '输出为空'}")
+        if is_challenge_page(dom):
+            raise ChallengeError(f"无头渲染被人机验证拦截。{CHALLENGE_HINT}")
         return dom
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"无头渲染超时（{timeout} 秒）") from exc

@@ -26,5 +26,16 @@
       "//div[contains(@class,'sidebar')]",
       "//ins[contains(@class,'adsbygoogle')]"
     ]
+  },
+  "99csw.com": {
+    "name": "九九藏书网",
+    "title_xpath": "//h2",
+    "content_xpath": "//div[@id='content'] | //div[contains(concat(' ',normalize-space(@class),' '),' intro ')]",
+    "nav_xpaths": ["//dl[@id='dir']//a[@href]"],
+    "remove_xpaths": [
+      "//dl[@id='dir']",
+      "//div[contains(@class,'header')]",
+      "//div[contains(@class,'footer')]"
+    ]
   }
 }

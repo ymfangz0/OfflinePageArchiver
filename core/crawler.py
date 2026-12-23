@@ -10,7 +10,7 @@ from urllib.parse import urlsplit, urldefrag
 from .builder import resource_path
 from .discovery import DiscoveryResult, discover_chapters
 from .extractor import ExtractResult, extract_content
-from .fetcher import SourceData, file_uri_to_path, load_source
+from .fetcher import CHALLENGE_HINT, ChallengeError, SourceData, file_uri_to_path, is_challenge_page, load_source
 from .renderer import find_browser, render_dom
 
 
@@ -32,6 +32,7 @@ class CrawlOptions:
     delay: float = 0.15
     cookie_header: str = ""
     use_site_rules: bool = True
+    browser_session: object | None = None
 
 
 def _noop(*_args, **_kwargs):
@@ -78,6 +79,14 @@ def _load_one(
     log,
 ) -> tuple[SourceData, ExtractResult, bool]:
     """抓取并抽取单章；正文过短时在无头渲染可用时自动降级重试。"""
+    sess = opts.browser_session
+    if sess is not None:
+        log(f"  [浏览器辅助] 正在打开章节：{url}")
+        src = SourceData(html=sess.fetch_page(url), base_url=url, source_type="url", final_url=url)
+        ch_rule = rule if rule else match_site_rule(url, opts.use_site_rules)
+        res = extract_content(src.html, src.base_url, ch_rule)
+        return src, res, True
+
     src = load_source(_local_path(url), cookie_header=opts.cookie_header, timeout=20)
     ch_rule = rule if rule else match_site_rule(src.base_url or src.final_url, opts.use_site_rules)
     res = extract_content(src.html, src.base_url, ch_rule)
@@ -92,6 +101,8 @@ def _load_one(
                 res = res2
                 rendered = True
                 log(f"  [降级渲染] {res.title}（{res.char_count} 字）")
+        except ChallengeError:
+            raise
         except Exception as exc:
             log(f"  [提示] 降级渲染未成功：{exc}")
     return src, res, rendered
@@ -109,6 +120,8 @@ def crawl_chapters(
     返回 (章节列表, 最终目录发现结果, 目录来源模式 static|browser|none)。
     """
     start_url = urldefrag(start_source.base_url or start_source.final_url)[0]
+    if is_challenge_page(start_source.html):
+        raise ChallengeError(CHALLENGE_HINT)
     rule = match_site_rule(start_url, opts.use_site_rules)
     disc = discover_chapters(start_source.html, start_url, rule)
     log(f"静态目录探测：{disc.reason}（{disc.used_source}）")
@@ -121,12 +134,18 @@ def crawl_chapters(
         start_url.startswith(("http://", "https://")) or start_url.startswith("file:")
     ):
         try:
-            dom = render_dom(start_url, virtual_time_budget=opts.virtual_time_budget)
+            dom = (
+                opts.browser_session.fetch_page(start_url)
+                if opts.browser_session
+                else render_dom(start_url, virtual_time_budget=opts.virtual_time_budget)
+            )
             disc_r = discover_chapters(dom, start_url, rule)
             log(f"无头渲染目录探测：{disc_r.reason}")
             if force_browser or not disc.found:
                 disc = disc_r
                 mode = "browser" if disc.found else "none"
+        except ChallengeError:
+            raise
         except Exception as exc:
             log(f"[提示] 无头渲染首页失败：{exc}")
 
@@ -174,6 +193,9 @@ def crawl_chapters(
                 ("（渲染）" if item.rendered else ""))
             for w in item.result.warnings:
                 log(f"  [提示] {w}")
+        except ChallengeError:
+            log(f"[{idx}/{total}] 跳过「{ch.title}」：站点人机验证拦截；可改用浏览器辅助或 MHTML 来源")
+            progress(idx, total, ch.title)
         except Exception as exc:
             log(f"[{idx}/{total}] 跳过「{ch.title}」：{type(exc).__name__}: {exc}")
             progress(idx, total, ch.title)

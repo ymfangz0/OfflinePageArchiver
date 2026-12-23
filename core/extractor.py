@@ -256,6 +256,18 @@ def extract_content(
 
     remove_xpaths = list((site_rule or {}).get("remove_xpaths", []))
     content_xpath = (site_rule or {}).get("content_xpath", "")
+    title_xpath = (site_rule or {}).get("title_xpath", "")
+    if title_xpath:
+        try:
+            custom = [
+                "".join(el.itertext()).strip()
+                for el in orig_doc.xpath(title_xpath)
+                if "".join(el.itertext()).strip()
+            ]
+            if custom:
+                title = re.sub(r"\s+", " ", custom[0]).strip()
+        except Exception:
+            pass
 
     fragment: lhtml.HtmlElement | None = None
     if content_xpath:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 import time
 from email import policy
 from email.parser import BytesParser
@@ -16,6 +17,37 @@ USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 )
+
+
+class ChallengeError(RuntimeError):
+    """站点启用了 Cloudflare 等人机验证，自动请求被拦截。"""
+
+
+CHALLENGE_HINT = (
+    "该站点启用了 Cloudflare 人机验证（安全挑战），自动请求被拦截。\n"
+    "可选处理方式：\n"
+    "  1) 勾选「浏览器辅助（人机验证）」，在弹出的浏览器中完成验证后由程序继续抓取；\n"
+    "  2) 在浏览器打开该页，按 Ctrl+S 另存为「网页，单个文件（.mhtml）」，"
+    "将本地文件路径粘贴到「来源」。"
+)
+
+
+def is_challenge_page(html_text: str) -> bool:
+    """识别 Cloudflare 「请稍候 / Just a moment」人机验证页。"""
+    if not html_text:
+        return False
+    head = html_text[:20000].lower()
+    markers = ("challenges.cloudflare.com", "_cf_chl_opt", "cf-browser-verification", "cf_chl_rt_tk")
+    if not any(m in head for m in markers):
+        return False
+    m = re.search(r"<title[^>]*>(.*?)</title>", head, re.S | re.I)
+    title = (m.group(1) if m else "").strip().lower()
+    return (
+        "just a moment" in title
+        or "请稍候" in title
+        or "attention required" in title
+        or "checking your browser" in head
+    )
 
 
 @dataclass
@@ -99,6 +131,8 @@ def http_get(
             if resp.status_code in retryable and attempt < retries:
                 time.sleep(0.8 * attempt)
                 continue
+            if resp.status_code == 403 and is_challenge_page(resp.text[:20000]):
+                raise ChallengeError(f"{CHALLENGE_HINT}（{url}）")
             if not resp.ok:
                 hint = "服务器临时故障，建议稍后重试" if resp.status_code >= 500 else "请检查地址或登录态"
                 raise RuntimeError(

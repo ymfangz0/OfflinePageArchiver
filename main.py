@@ -16,13 +16,14 @@ from PySide6.QtWidgets import (
     QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
+from core.browser_assist import BrowserSession
 from core.builder import build_archive, build_multi_archive, clean_title, resource_path, save_archive
 from core.crawler import CrawlOptions, crawl_chapters, match_site_rule
 from core.extractor import extract_content
-from core.fetcher import load_source
+from core.fetcher import SourceData, load_source
 
 APP_NAME = "网页离线归档器"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 APP_AUTHOR = "碳基二师兄"
 APP_EMAIL = "463250855@QQ.COM"
 APP_LICENSE = "MIT + NO CLAUDE License (MITNC-1.0)"
@@ -60,6 +61,7 @@ class ArchiveOptions:
     render_mode: str = "auto"      # auto | static | browser
     max_chapters: int = 50
     virtual_time_budget: int = 5000
+    browser_assist: bool = False
 
 
 class ArchiveWorker(QThread):
@@ -75,8 +77,23 @@ class ArchiveWorker(QThread):
     def run(self):
         try:
             o = self.opts
-            self.log.emit("正在读取来源…")
-            src = load_source(o.source, cookie_header=o.cookie_header)
+            if o.browser_assist and o.source.startswith(("http://", "https://")):
+                with BrowserSession(o.source, log=self.log.emit) as sess:
+                    src = SourceData(
+                        html=sess.initial_dom,
+                        base_url=o.source,
+                        source_type="url",
+                        final_url=o.source,
+                    )
+                    self._archive(src, sess)
+            else:
+                self._archive(load_source(o.source, cookie_header=o.cookie_header), None)
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}\n{traceback.format_exc(limit=3)}")
+
+    def _archive(self, src: SourceData, sess: BrowserSession | None):
+        try:
+            o = self.opts
             self.log.emit(
                 f"来源类型：{src.source_type} ｜ 原始长度：{len(src.html):,} 字符"
                 + (f" ｜ MHTML 资源：{len(src.resources)} 项" if src.resources else "")
@@ -99,8 +116,9 @@ class ArchiveWorker(QThread):
                     max_chapters=o.max_chapters,
                     render_mode=o.render_mode,
                     virtual_time_budget=o.virtual_time_budget,
-                    cookie_header=o.cookie_header,
+                    cookie_header=o.cookie_header or (sess.cookie_header if sess else ""),
                     use_site_rules=o.use_site_rules,
+                    browser_session=sess,
                 )
                 chapters, disc, mode = crawl_chapters(
                     src, result, cropts, log=self.log.emit, progress=self.progress.emit
@@ -176,6 +194,7 @@ class MainWindow(QMainWindow):
             "scope": "chapters",
             "render_mode": "auto",
             "max_chapters": 50,
+            "browser_assist": False,
         }
         try:
             return {**default, **json.loads(self.config_path.read_text(encoding="utf-8"))}
@@ -193,6 +212,7 @@ class MainWindow(QMainWindow):
             "scope": self.cmbScope.currentData(),
             "render_mode": self.cmbRender.currentData(),
             "max_chapters": self.spinChapters.value(),
+            "browser_assist": self.chkAssist.isChecked(),
         }
         try:
             self.config_path.write_text(
@@ -283,6 +303,18 @@ class MainWindow(QMainWindow):
         self.cookieEdit.setPlaceholderText("遇到登录墙时，可粘贴浏览器请求头中的 Cookie")
         row3.addWidget(self.cookieEdit, 1)
         ol.addLayout(row3)
+
+        row4 = QHBoxLayout()
+        self.chkAssist = QCheckBox("浏览器辅助（人机验证）")
+        self.chkAssist.setToolTip(
+            "勾选后由本机 Chrome / Edge 打开页面，完成 Cloudflare 等安全验证后由程序继续抓取"
+        )
+        row4.addWidget(self.chkAssist)
+        hint = QLabel("适用于需要人机验证或浏览器登录态的站点；运行时将弹出浏览器窗口")
+        hint.setStyleSheet("color:#777;")
+        row4.addWidget(hint)
+        row4.addStretch(1)
+        ol.addLayout(row4)
         v.addWidget(opt_box)
 
         actions = QHBoxLayout()
@@ -334,6 +366,7 @@ class MainWindow(QMainWindow):
         self._set_combo(self.cmbScope, c.get("scope", "chapters"))
         self._set_combo(self.cmbRender, c.get("render_mode", "auto"))
         self.spinChapters.setValue(int(c.get("max_chapters", 50)))
+        self.chkAssist.setChecked(bool(c.get("browser_assist", False)))
 
     @staticmethod
     def _set_combo(combo: QComboBox, value: str):
@@ -381,6 +414,7 @@ class MainWindow(QMainWindow):
             scope=self.cmbScope.currentData(),
             render_mode=self.cmbRender.currentData(),
             max_chapters=self.spinChapters.value(),
+            browser_assist=self.chkAssist.isChecked(),
         )
         self._save_config()
         self.btnRun.setEnabled(False)

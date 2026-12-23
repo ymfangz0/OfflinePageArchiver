@@ -78,8 +78,9 @@ def main():
     print("执行打包：", " ".join(cmd))
     subprocess.check_call(cmd, cwd=str(ROOT))
 
-    final_dir = staged
-    if not swap_in(staged):
+    if swap_in(staged):
+        final_dir = TARGET
+    else:
         alt = DIST / f"{NAME}_new_{datetime.now():%Y%m%d_%H%M%S}"
         staged.rename(alt)
         final_dir = alt
