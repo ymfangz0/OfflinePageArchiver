@@ -19,7 +19,7 @@ import time
 import urllib.request
 from urllib.parse import urlsplit
 
-from .fetcher import CHALLENGE_HINT, USER_AGENT, ChallengeError, is_challenge_page
+from .fetcher import CHALLENGE_HINT, ChallengeError, is_challenge_page
 from .renderer import find_browser
 
 
@@ -142,6 +142,8 @@ class BrowserSession:
         self.cdp: CDPClient | None = None
         self.cookie_header: str = ""
         self.initial_dom: str = ""
+        self.verified: bool = False
+        self._nav_count: int = 0
 
     def _wait_target(self, port: int, host: str, timeout: int = 30) -> str:
         deadline = time.time() + timeout
@@ -170,41 +172,61 @@ class BrowserSession:
         except Exception:
             return ""
 
-    def wait_ready(self, expected_url: str = "") -> str:
+    def wait_ready(self, expected_url: str = "", timeout: float | None = None) -> str:
         """等待页面脱离人机验证并返回渲染后 DOM。"""
         if not self.cdp:
             raise RuntimeError("浏览器辅助会话尚未启动")
-        deadline = time.time() + self.timeout
+        limit = float(timeout if timeout is not None else self.timeout)
+        deadline = time.time() + limit
         last_title = ""
+        challenge_seen = False
         while time.time() < deadline:
             try:
                 dom = self.cdp.evaluate("document.documentElement.outerHTML", timeout=15)
                 title = str(self.cdp.evaluate("document.title", timeout=10) or "")
+                body_len = int(
+                    self.cdp.evaluate("document.body?.innerText?.length || 0", timeout=8) or 0
+                )
+                ready_state = str(self.cdp.evaluate("document.readyState", timeout=8) or "")
+                if is_challenge_page(dom) or "稍候" in title or "just a moment" in title.lower():
+                    if not challenge_seen:
+                        challenge_seen = True
+                        if not self.verified:
+                            self.log("  [浏览器辅助] 检测到安全验证，请在弹出的浏览器窗口中完成一次验证…")
                 if title and title != last_title:
                     last_title = title
-                    self.log(f"  [浏览器辅助] 页面状态：{title[:60]}")
+                    if not (is_challenge_page(dom) or "稍候" in title or "just a moment" in title.lower()):
+                        self.log(f"  [浏览器辅助] 页面状态：{title[:60]}")
                 if (
                     dom
+                    and "<body" in dom.lower()
+                    and body_len > 30
+                    and ready_state in ("interactive", "complete")
                     and not is_challenge_page(dom)
                     and title
                     and "稍候" not in title
                     and "just a moment" not in title.lower()
                 ):
+                    self.verified = True
                     self.cookie_header = self._cookies()
                     return dom
             except Exception:
                 pass
-            time.sleep(1.0)
+            time.sleep(0.8)
         raise ChallengeError(
-            f"等待浏览器人机验证超时（{self.timeout} 秒）。{CHALLENGE_HINT}"
+            f"等待浏览器人机验证超时（{limit:.0f} 秒）。{CHALLENGE_HINT}"
         )
 
     def fetch_page(self, url: str) -> str:
         """在已通过验证的浏览器会话中导航到目标页，返回渲染后 DOM。"""
         if not self.cdp:
             raise RuntimeError("浏览器辅助会话尚未启动")
+        # 与上一页保持自然间隔，降低高频导航触发风控的概率
+        if self._nav_count:
+            time.sleep(0.45)
+        self._nav_count += 1
         self.cdp.call("Page.navigate", {"url": url}, timeout=20)
-        deadline = time.time() + 15
+        deadline = time.time() + 12
         while time.time() < deadline:
             try:
                 href = str(self.cdp.evaluate("location.href", timeout=8) or "")
@@ -212,8 +234,9 @@ class BrowserSession:
                     break
             except Exception:
                 pass
-            time.sleep(0.3)
-        return self.wait_ready(url)
+            time.sleep(0.25)
+        # 已验证会话内，单章等待窗口收窄；若站点再次挑战则交由上层熔断处理
+        return self.wait_ready(url, timeout=60 if self.verified else self.timeout)
 
     def __enter__(self) -> "BrowserSession":
         browser = find_browser()
@@ -230,9 +253,9 @@ class BrowserSession:
             "--no-default-browser-check",
             "--disable-extensions",
             "--disable-background-networking",
+            "--disable-blink-features=AutomationControlled",
             "--window-size=1366,768",
             "--lang=zh-CN",
-            f"--user-agent={USER_AGENT}",
             self.start_url,
         ]
         self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
