@@ -23,7 +23,7 @@ from core.extractor import extract_content
 from core.fetcher import SourceData, load_source
 
 APP_NAME = "网页离线归档器"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 APP_AUTHOR = "碳基二师兄"
 APP_EMAIL = "463250855@QQ.COM"
 APP_LICENSE = "MIT + NO CLAUDE License (MITNC-1.0)"
@@ -77,17 +77,29 @@ class ArchiveWorker(QThread):
     def run(self):
         try:
             o = self.opts
-            if o.browser_assist and o.source.startswith(("http://", "https://")):
-                with BrowserSession(o.source, log=self.log.emit) as sess:
+            raw = o.source.strip().strip('"').strip("'")
+            if o.browser_assist and raw.startswith(("http://", "https://")):
+                with BrowserSession(raw, log=self.log.emit) as sess:
                     src = SourceData(
                         html=sess.initial_dom,
-                        base_url=o.source,
+                        base_url=raw,
                         source_type="url",
-                        final_url=o.source,
+                        final_url=raw,
                     )
                     self._archive(src, sess)
             else:
-                self._archive(load_source(o.source, cookie_header=o.cookie_header), None)
+                src = load_source(o.source, cookie_header=o.cookie_header)
+                base = src.base_url or src.final_url
+                if (
+                    o.browser_assist
+                    and src.source_type == "mhtml"
+                    and base.startswith(("http://", "https://"))
+                ):
+                    self.log.emit("已从 MHTML 读取首页与目录，正在打开浏览器辅助会话抓取各章节…")
+                    with BrowserSession(base, log=self.log.emit) as sess:
+                        self._archive(src, sess)
+                else:
+                    self._archive(src, None)
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}\n{traceback.format_exc(limit=3)}")
 
@@ -307,10 +319,11 @@ class MainWindow(QMainWindow):
         row4 = QHBoxLayout()
         self.chkAssist = QCheckBox("浏览器辅助（人机验证）")
         self.chkAssist.setToolTip(
-            "勾选后由本机 Chrome / Edge 打开页面，完成 Cloudflare 等安全验证后由程序继续抓取"
+            "勾选后由本机 Chrome / Edge 打开页面，完成 Cloudflare 等安全验证后复用同一会话逐章抓取；"
+            "粘贴 MHTML 时同样可用"
         )
         row4.addWidget(self.chkAssist)
-        hint = QLabel("适用于需要人机验证或浏览器登录态的站点；运行时将弹出浏览器窗口")
+        hint = QLabel("适用于人机验证 / 登录态站点；URL 与 MHTML 来源均支持，运行时弹出浏览器窗口")
         hint.setStyleSheet("color:#777;")
         row4.addWidget(hint)
         row4.addStretch(1)
