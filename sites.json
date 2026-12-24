@@ -36,6 +36,7 @@
       "//dl[@id='dir']",
       "//div[contains(@class,'header')]",
       "//div[contains(@class,'footer')]"
-    ]
+    ],
+    "remove_watermark_patterns": ["99lib\\.net", "九九藏书网"]
   }
 }
