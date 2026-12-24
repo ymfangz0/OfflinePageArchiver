@@ -23,7 +23,7 @@ from core.extractor import extract_content
 from core.fetcher import SourceData, load_source
 
 APP_NAME = "网页离线归档器"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 APP_AUTHOR = "碳基二师兄"
 APP_EMAIL = "463250855@QQ.COM"
 APP_LICENSE = "MIT + NO CLAUDE License (MITNC-1.0)"
