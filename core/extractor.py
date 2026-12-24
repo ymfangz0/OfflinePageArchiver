@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from html import unescape
 from urllib.parse import urljoin
@@ -146,6 +147,56 @@ def _clean_noise(root: lhtml.HtmlElement, remove_xpaths: list[str]) -> None:
         href = a.get("href", "")
         if "zhida.zhihu.com/search" in href:
             a.drop_tag()
+
+
+def _clean_watermarks(root: lhtml.HtmlElement, patterns: list[str]) -> int:
+    """移除站点注入正文的句子级水印（常伪装为 code/q/samp 等内联标签）。"""
+    if not patterns:
+        return 0
+    rx = re.compile("|".join(patterns), re.I)
+    removed = 0
+
+    def hit(text: str) -> bool:
+        if not text:
+            return False
+        norm = unicodedata.normalize("NFKC", text)
+        compact = re.sub(r"[\s*＊_•·]+", "", norm)
+        return bool(rx.search(norm) or rx.search(compact))
+
+    for el in list(root.xpath(".//code | .//q | .//samp | .//span | .//font")):
+        text = "".join(el.itertext())
+        if hit(text) and len(text) < 120:
+            parent = el.getparent()
+            if parent is not None:
+                tail = el.tail or ""
+                prev = el.getprevious()
+                parent.remove(el)
+                if tail:
+                    if prev is not None:
+                        prev.tail = (prev.tail or "") + tail
+                    else:
+                        parent.text = (parent.text or "") + tail
+                removed += 1
+    for node in list(root.xpath(".//text()")):
+        text = str(node)
+        if not hit(text):
+            continue
+        norm = unicodedata.normalize("NFKC", text)
+        cleaned = re.sub(r"https?://[a-z0-9.-]*99lib\.net|[a-z0-9.-]*99lib\.net", "", norm, flags=re.I)
+        cleaned = re.sub(r"(?:九[\s*＊_•·]{0,3}){2}藏[\s*＊_•·]{0,3}书[\s*＊_•·]{0,3}网", "", cleaned)
+        if cleaned != text:
+            parent = node.getparent()
+            if parent is None:
+                continue
+            if parent.text is not None and str(parent.text) == text:
+                parent.text = cleaned
+                removed += 1
+            else:
+                prev = node.getprevious()
+                if prev is not None and prev.tail is not None and str(prev.tail) == text:
+                    prev.tail = cleaned
+                    removed += 1
+    return removed
 
 
 def _fingerprint(el: lhtml.HtmlElement) -> str:
@@ -312,6 +363,11 @@ def extract_content(
             warnings.append(f"轮播图片解析失败：{exc}")
 
     _clean_noise(fragment, remove_xpaths)
+    wm_removed = _clean_watermarks(
+        fragment, list((site_rule or {}).get("remove_watermark_patterns", []))
+    )
+    if wm_removed:
+        warnings.append(f"已清除 {wm_removed} 处正文水印注入")
     _restore_blocks(html_text, fragment, warnings)
     hidden_fixed = _normalize_visibility(fragment)
     if hidden_fixed:
