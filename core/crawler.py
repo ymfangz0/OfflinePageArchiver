@@ -82,7 +82,12 @@ def _load_one(
     sess = opts.browser_session
     if sess is not None:
         log(f"  [浏览器辅助] 正在打开章节：{url}")
-        src = SourceData(html=sess.fetch_page(url), base_url=url, source_type="url", final_url=url)
+        src = SourceData(
+            html=sess.fetch_page(url, scroll_load=True),
+            base_url=url,
+            source_type="url",
+            final_url=url,
+        )
         ch_rule = rule if rule else match_site_rule(url, opts.use_site_rules)
         res = extract_content(src.html, src.base_url, ch_rule)
         return src, res, True
