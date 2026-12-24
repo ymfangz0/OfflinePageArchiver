@@ -55,6 +55,10 @@ def _render_toc(result: ExtractResult) -> str:
     return "\n".join(lines)
 
 
+def _norm_toc(text: str) -> str:
+    return re.sub(r"\s+", "", text or "")
+
+
 def _render_multi_toc(entries: list[tuple[int, str, str, list[TocItem]]]) -> str:
     lines = []
     for idx, ctitle, canchor, subs in entries:
@@ -62,8 +66,9 @@ def _render_multi_toc(entries: list[tuple[int, str, str, list[TocItem]]]) -> str
             f'<a class="nav-chapter" href="#{escape(canchor, quote=True)}">'
             f'{idx:02d} {escape(ctitle)}</a>'
         )
-        # 章节 h1 与章节标题通常重复，优先展示二级及以下小节
-        shown = [s for s in subs if s.level >= 2] or subs
+        # 正文中的 h1/h2 常与章节标题一致，先剔除重复项，再优先展示二级及以下小节
+        unique = [s for s in subs if _norm_toc(s.text) != _norm_toc(ctitle)]
+        shown = [s for s in unique if s.level >= 2] or unique
         for item in shown:
             cls = "nav-item" + (f" lv{item.level}" if item.level >= 3 else "")
             lines.append(
