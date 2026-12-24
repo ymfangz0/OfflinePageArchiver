@@ -2,7 +2,7 @@
 
 将网页 URL 或浏览器另存的本地网页文件，整理为**单个可离线阅读的 HTML 文件**：保留正文、标题层级、表格、代码块与图片（内联为 data URL），自动生成可点击的目录、全文检索、字号与日/夜主题切换。
 
-- 当前版本：**v1.2.0**
+- 当前版本：**v1.3.0**
 - 作者：**碳基二师兄** ｜ 邮箱：**463250855@QQ.COM**
 - 许可：**MIT + NO CLAUDE License (MITNC-1.0)**，详见 [LICENSE](LICENSE)
 - 第三方许可：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
@@ -25,6 +25,7 @@
 | 绿色便携 | PyInstaller onedir 打包，解压即用，不写注册表；配置保存在程序目录 `config.json` |
 | 任务栏图标 | 使用 `assets/icon.ico` 并设置独立 AppUserModelID，Windows 任务栏独立分组显示 |
 | 浏览器辅助验证 | 勾选后由本机 Chrome/Edge 打开页面，用户完成 Cloudflare 等人机验证后，程序复用同一浏览器会话逐章抓取；URL 与 MHTML 来源均适用，纯标准库 CDP 客户端，不增加依赖 |
+| 可见正文还原 | 针对段落乱序、隐藏副本与滚动分段加载的站点，辅助会话自动滚动加载并按实际可见节点还原阅读顺序，过滤隐藏副本与句子级水印注入 |
 
 ---
 
@@ -32,7 +33,7 @@
 
 ### 方式 1：Windows 绿色版（推荐）
 
-1. 从 [Releases](https://github.com/ymfangz0/OfflinePageArchiver/releases) 下载并解压对应版本的 `OfflinePageArchiver-v1.2.0-win64.zip`（或自行按第四节构建）。
+1. 从 [Releases](https://github.com/ymfangz0/OfflinePageArchiver/releases) 下载并解压对应版本的 `OfflinePageArchiver-v1.3.0-win64.zip`（或自行按第四节构建）。
 2. 双击 `OfflinePageArchiver.exe`。
 3. 在「来源」框粘贴网页 URL 或本地文件路径，点击「生成离线 HTML」。
 4. 完成后可选择立即用浏览器打开；输出目录默认在桌面 `网页离线归档`，可在界面中修改。
@@ -91,6 +92,7 @@ python build.py
 | 文件体积过大 | 调低「图片阈值」或取消「内联图片到 HTML」 |
 | 提示「Cloudflare 人机验证」或页面显示「请稍候…」 | 勾选「浏览器辅助（人机验证）」并在弹出的窗口中完成一次验证，程序将复用同一浏览器会话逐章抓取；粘贴 MHTML 来源时也建议同时勾选该项，以复用验证会话抓取目录中的各章节。连续多章被拦截时程序会主动停止重试，避免无意义等待 |
 | 左侧目录为 `dl#dir` 等非标准容器、链接抓不到 | 已增强目录容器识别与全页公共前缀兜底；如需针对特定站点定制，可在 `sites.json` 中按域名扩展规则 |
+| 目录出现重复小节、正文段落错乱或夹带水印 | v1.3.0 已对与章节标题同名的正文 h1/h2 自动去重；若站点使用段落乱序、隐藏副本与滚动分段加载，请勾选「浏览器辅助（人机验证）」，程序将滚动加载后按实际可见内容还原顺序并清除水印 |
 
 ---
 
